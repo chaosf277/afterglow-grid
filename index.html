@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Rotate conduits and reconnect a quiet moonbase in this free browser puzzle."><title>Afterglow Grid</title>
+<style>
+:root{color-scheme:dark;--ink:#f1f5fb;--soft:#aabbcf;--cyan:#84ffe0;--panel:#152330}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 25% 0%,#234043,#101823 43%,#080f18);color:var(--ink);font:16px system-ui,sans-serif;min-height:100vh}main{width:min(94%,38rem);margin:auto;padding:clamp(20px,5vw,46px) 0}header small,.eyebrow{font:700 .82rem ui-monospace,monospace;letter-spacing:.18em;color:var(--cyan)}h1{font:800 clamp(2.7rem,10vw,5rem)/.9 system-ui;letter-spacing:-.09em;margin:.25em 0}p{color:var(--soft);margin:.7em 0 1.25em}.stats{display:flex;justify-content:space-between;gap:.5rem;align-items:center;background:#131e2b;border:1px solid #38515e;border-radius:1rem;padding:.7rem 1rem;font:700 .88rem ui-monospace,monospace}.grid{display:grid;grid-template-columns:repeat(5,1fr);gap:clamp(4px,1.15vw,8px);margin:1rem 0}button{font:inherit;cursor:pointer}button:focus-visible{outline:3px solid #ffdc8e;outline-offset:2px}.tile{position:relative;aspect-ratio:1;border:1px solid #35516a;border-radius:clamp(7px,2vw,14px);background:linear-gradient(145deg,#1d3041,#14202b);color:#7e9eb5;display:grid;place-items:center;padding:0;touch-action:manipulation}.tile:hover{border-color:#98c2d4}.tile.live{color:var(--cyan);border-color:#468c81;background:radial-gradient(ellipse,#214a49,#132b33)}.tile.hint{outline:3px solid #ffdc8e;outline-offset:1px}.tile svg{width:100%;height:100%}.tile .label{position:absolute;bottom:5%;font:700 clamp(.52rem,2vw,.72rem) ui-monospace,monospace;letter-spacing:.11em;color:#ecfbff}.actions{display:flex;flex-wrap:wrap;gap:.55rem}.actions button{min-height:44px;border:1px solid #456070;border-radius:.7rem;background:#172633;color:var(--ink);padding:.45rem .85rem}.actions .primary{background:var(--cyan);color:#10292a;border-color:transparent;font-weight:800}.actions button:disabled{opacity:.48;cursor:not-allowed}#status{min-height:2.6em;margin:.85em 0 .3em;color:var(--soft)}#status.win{color:var(--cyan)}.foot{font:.78rem ui-monospace,monospace;color:#a6b6c7}
+</style>
+<main>
+<header><small>MOONBASE SERVICE CONSOLE</small><h1>Afterglow<br>Grid</h1><p>The base has gone dark. Rotate the conduits to carry power from the core to the beacon.</p></header>
+<div class="stats"><span id="level"></span><span id="moves"></span><span id="best"></span></div>
+<div class="grid" id="grid" role="group" aria-label="Power grid"></div>
+<div class="actions"><button id="hint">Hint</button><button id="reset">Reset sector</button><button id="next" class="primary" disabled>Next sector</button></div>
+<div id="status" role="status"></div><p class="foot">Tap a tile or use Tab + Enter. Your progress stays on this device.</p>
+</main>
+<script>
+"use strict";
+const ROUTES=[
+[10,11,12,13,14],
+[5,6,7,12,17,18,19],
+[15,16,11,12,7,8,9],
+[0,1,2,7,6,11,16,17,18,13,14],
+[20,21,16,11,12,13,8,3,4],
+[5,6,1,2,7,12,11,16,17,22,23,24],
+[0,1,6,11,10,15,20,21,22,17,12,13,18,19],
+[20,15,16,11,6,7,2,3,8,13,12,17,22,23,24]
+];
+const N=5,BITS=[1,2,4,8],DX=[0,1,0,-1],DY=[-1,0,1,0],DIR=["north","east","south","west"];
+const rotate=(mask)=>((mask<<1)&15)|(mask>>3);
+function direction(a,b){return DX.findIndex((x,i)=>b%N-a%N===x&&Math.floor(b/N)-Math.floor(a/N)===DY[i]);}
+function makeLevel(n){
+ const path=ROUTES[n], solution=Array(25).fill(0);
+ for(let i=1;i<path.length;i++){let a=path[i-1],b=path[i],d=direction(a,b);if(d<0)throw Error("Broken route");solution[a]|=BITS[d];solution[b]|=BITS[(d+2)%4];}
+ let seed=(n+1)*17417;
+ const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed>>>16;};
+ const start=solution.map((v,i)=>{if(!v)return [3,5,6,9,10,12][rand()%6];if(i===path[0]||i===path.at(-1))return v;let k=rand()%4;while(k--)v=rotate(v);return v;});
+ if(power(start,path[0]).has(path.at(-1)))start[path[1]]=rotate(start[path[1]]);
+ return {path,solution,start};
+}
+function power(board,core){let lit=new Set([core]),queue=[core];for(let i=0;i<queue.length;i++){let a=queue[i];for(let d=0;d<4;d++){if(!(board[a]&BITS[d]))continue;let x=a%N+DX[d],y=Math.floor(a/N)+DY[d],b=y*N+x;if(x<0||x>=N||y<0||y>=N||lit.has(b)||!(board[b]&BITS[(d+2)%4]))continue;lit.add(b);queue.push(b);}}return lit;}
+const $=id=>document.getElementById(id),storage="afterglow-grid-v1";let saved={};try{saved=JSON.parse(localStorage.getItem(storage)||"{}")||{};}catch{}
+let sector=Number.isInteger(saved.sector)&&saved.sector>=0&&saved.sector<ROUTES.length?saved.sector:0,best=saved.best&&typeof saved.best==="object"?saved.best:{};
+let board,data,moves,hinted,won,buttons;
+function persist(){try{localStorage.setItem(storage,JSON.stringify({sector,best}));}catch{}}
+function load(){data=makeLevel(sector);board=data.start.slice();moves=0;hinted=-1;won=false;buttons=board.map((_,i)=>{let b=document.createElement("button");b.type="button";b.className="tile";b.addEventListener("click",()=>turn(i));return b;});$("grid").replaceChildren(...buttons);render();persist();}
+function turn(i){if(won||i===data.path[0]||i===data.path.at(-1))return;board[i]=rotate(board[i]);moves++;hinted=-1;render();}
+function render(){
+ const core=data.path[0],end=data.path.at(-1),lit=power(board,core);won=lit.has(end);
+ if(won&&(!best[sector]||moves<best[sector])){best[sector]=moves;persist();}
+ $("level").textContent="SECTOR "+(sector+1)+"/"+ROUTES.length;$("moves").textContent=moves+" MOVES";$("best").textContent="BEST "+(best[sector]??"—");
+ $("next").disabled=!won;$("next").textContent=sector===ROUTES.length-1?"Back to sector 1":"Next sector";$("hint").disabled=won;
+ $("status").className=won?"win":"";$("status").textContent=won?(sector===ROUTES.length-1?"Beacon online. Moonbase restored!":"Beacon online. Sector restored."):(hinted<0?"Trace the glowing line from the core.":"Rotate the highlighted conduit.");
+ buttons.forEach((b,i)=>{
+ const fixed=i===core||i===end,label=i===core?"Core":i===end?"Beacon":"Conduit",paths=[[32,0],[64,32],[32,64],[0,32]];
+ const dirs=DIR.filter((_,d)=>board[i]&BITS[d]);b.setAttribute("aria-label",label+", row "+(Math.floor(i/5)+1)+", column "+(i%5+1)+", "+dirs.join(" and ")+(lit.has(i)?", powered":""));b.setAttribute("aria-disabled",String(fixed||won));
+ b.classList.toggle("live",lit.has(i));b.classList.toggle("hint",hinted===i);
+ b.innerHTML='<svg aria-hidden="true" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round">'+paths.map(([x,y],d)=>board[i]&BITS[d]?'<path d="M32 32 L'+x+' '+y+'"/>':"").join("")+'</g><circle cx="32" cy="32" r="'+(fixed?10:5)+'" fill="currentColor"/></svg>'+(fixed?'<span class="label">'+label.toUpperCase()+'</span>':"");
+ });}
+$("hint").onclick=()=>{hinted=data.path.find(i=>board[i]!==data.solution[i])??-1;render();if(hinted>=0)buttons[hinted].focus();};
+$("reset").onclick=load;$("next").onclick=()=>{if(won){sector=(sector+1)%ROUTES.length;load();}};load();
+</script></html>
